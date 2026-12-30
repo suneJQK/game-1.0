@@ -1,14 +1,62 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   CLASS_ART, ENEMY_ART, ENVIRONMENT_ART, itemArtUrl, pillArtUrl,
 } from "../src/assets.js";
+import { CLASS_SPRITE_METADATA } from "../src/spriteai.js";
 
 function assertLocalImage(source) {
   assert.ok(source, "asset URL should exist");
   assert.ok(existsSync(fileURLToPath(source)), `missing local image: ${source}`);
+}
+
+function pngSize(source) {
+  const bytes = readFileSync(fileURLToPath(source));
+  assert.equal(bytes.toString("ascii", 1, 4), "PNG", `${source} is not a PNG`);
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+function sourceFrames(data) {
+  if (Array.isArray(data.frames)) return data.frames;
+  return Object.entries(data.frames)
+    .sort(([a], [b]) => Number(a) - Number(b))
+    .map(([, frame]) => frame);
+}
+
+function sourceTag(data, name) {
+  const tag = data.meta.frameTags.find((item) => item.name === name);
+  assert.ok(tag, `missing source tag ${name}`);
+  return tag;
+}
+
+function assertClipMatchesSource(clip, data, sheetSize, label) {
+  const tag = sourceTag(data, clip.tag);
+  const frames = sourceFrames(data);
+  const first = clip.from - tag.from;
+  const last = clip.to - tag.from;
+  assert.ok(first >= 0 && last >= first && last < tag.to - tag.from + 1,
+    `${label}: clip range is outside ${clip.tag}`);
+  const selected = frames.slice(clip.from, clip.to + 1);
+  assert.equal(clip.count, selected.length, `${label}: wrong frame count`);
+  assert.equal(clip.to - clip.from + 1, clip.count, `${label}: inconsistent range`);
+  assert.ok(clip.w > 0 && clip.h > 0, `${label}: empty frame`);
+  selected.forEach((frame, index) => {
+    const rect = frame.frame;
+    assert.deepEqual(
+      [clip.x + index * clip.w, clip.y, clip.w, clip.h],
+      [rect.x, rect.y, rect.w, rect.h],
+      `${label}: frame ${clip.from + index} does not match ${clip.tag}`,
+    );
+    assert.equal(frame.rotated, false, `${label}: rotated frames are not supported`);
+    assert.equal(frame.trimmed, false, `${label}: trimmed frames are not supported`);
+    assert.ok(Math.abs(clip.fps - 1000 / frame.duration) < 1e-9,
+      `${label}: frame duration does not match source`);
+  });
+  assert.ok(clip.x >= 0 && clip.y >= 0, `${label}: negative source coordinate`);
+  assert.ok(clip.x + clip.count * clip.w <= sheetSize.width, `${label}: exceeds sheet width`);
+  assert.ok(clip.y + clip.h <= sheetSize.height, `${label}: exceeds sheet height`);
 }
 
 test("all character, enemy and scenery sprite sheets are bundled locally", () => {
@@ -24,4 +72,50 @@ test("every equipment quality and pill has a pixel icon", () => {
     }
   }
   for (const id of ["heal", "mana", "defense", "attack", "great"]) assertLocalImage(pillArtUrl(id));
+});
+
+const spriteSources = {
+  sword: { sheet: "kestrel.png", metadata: "kestrel.aseprite.json" },
+  shadow: { sheet: "candy-cane-elf-shadow.png", metadata: "candy-cane-elf.aseprite.json" },
+  body: { sheet: "gingerbread-soldier.png", metadata: "gingerbread-soldier.aseprite.json" },
+  alchemist: { sheet: "poppy-farmer.png", metadata: "poppy-farmer.aseprite.json" },
+};
+
+test("SpriteAI animation and portrait crops match the source Aseprite metadata", () => {
+  for (const [classId, source] of Object.entries(spriteSources)) {
+    const sheetUrl = new URL(`../src/assets/characters/spriteai/${source.sheet}`, import.meta.url);
+    const metadataUrl = new URL(`../src/assets/characters/spriteai/metadata/${source.metadata}`, import.meta.url);
+    const data = JSON.parse(readFileSync(fileURLToPath(metadataUrl), "utf8"));
+    const frames = sourceFrames(data);
+    const sheetSize = pngSize(sheetUrl);
+    assert.deepEqual(sheetSize, { width: data.meta.size.w, height: data.meta.size.h });
+    assertLocalImage(CLASS_ART[classId].sheet);
+    assertLocalImage(CLASS_ART[classId].portrait);
+    assert.ok(pngSize(CLASS_ART[classId].portrait).width > 0);
+
+    const metadata = CLASS_SPRITE_METADATA[classId];
+    assert.equal(metadata.frameWidth, frames[0].frame.w);
+    assert.equal(metadata.frameHeight, frames[0].frame.h);
+    for (const frame of frames) {
+      assert.equal(frame.frame.w, metadata.frameWidth, `${classId}: inconsistent frame width`);
+      assert.equal(frame.frame.h, metadata.frameHeight, `${classId}: inconsistent frame height`);
+    }
+    for (const [action, directionClips] of Object.entries(metadata.animations)) {
+      for (const direction of ["down", "up", "right", "left"]) {
+        assertClipMatchesSource(directionClips[direction], data, sheetSize,
+          `${classId} ${action} ${direction}`);
+      }
+    }
+
+    const portrait = metadata.portrait;
+    const portraitFrame = frames[portrait.frame];
+    const portraitTag = sourceTag(data, portrait.tag);
+    assert.ok(portrait.frame >= portraitTag.from && portrait.frame <= portraitTag.to,
+      `${classId}: portrait is outside ${portrait.tag}`);
+    assert.deepEqual(
+      [portrait.x, portrait.y, portrait.w, portrait.h],
+      [portraitFrame.frame.x, portraitFrame.frame.y, portraitFrame.frame.w, portraitFrame.frame.h],
+      `${classId}: portrait crop does not match its source frame`,
+    );
+  }
 });

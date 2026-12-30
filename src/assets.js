@@ -1,20 +1,20 @@
 // Local, license-checked pixel art. Static URLs let Vite emit every image in the build.
 export const CLASS_ART = {
   sword: {
-    sheet: new URL("./assets/characters/kiếm-tu.png", import.meta.url).href,
-    portrait: new URL("./assets/characters/kiếm-tu-portrait.png", import.meta.url).href,
+    sheet: new URL("./assets/characters/spriteai/kestrel.png", import.meta.url).href,
+    portrait: new URL("./assets/characters/spriteai/kestrel-portrait.png", import.meta.url).href,
   },
   shadow: {
-    sheet: new URL("./assets/characters/tà-tu.png", import.meta.url).href,
-    portrait: new URL("./assets/characters/tà-tu-portrait.png", import.meta.url).href,
+    sheet: new URL("./assets/characters/spriteai/candy-cane-elf-shadow.png", import.meta.url).href,
+    portrait: new URL("./assets/characters/spriteai/candy-cane-elf-shadow-portrait.png", import.meta.url).href,
   },
   body: {
-    sheet: new URL("./assets/characters/thể-tu.png", import.meta.url).href,
-    portrait: new URL("./assets/characters/thể-tu-portrait.png", import.meta.url).href,
+    sheet: new URL("./assets/characters/spriteai/gingerbread-soldier.png", import.meta.url).href,
+    portrait: new URL("./assets/characters/spriteai/gingerbread-soldier-portrait.png", import.meta.url).href,
   },
   alchemist: {
-    sheet: new URL("./assets/characters/đan-đạo.png", import.meta.url).href,
-    portrait: new URL("./assets/characters/đan-đạo-portrait.png", import.meta.url).href,
+    sheet: new URL("./assets/characters/spriteai/poppy-farmer.png", import.meta.url).href,
+    portrait: new URL("./assets/characters/spriteai/poppy-farmer-portrait.png", import.meta.url).href,
   },
   elder: {
     sheet: new URL("./assets/characters/elder.png", import.meta.url).href,

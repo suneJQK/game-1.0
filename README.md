@@ -61,7 +61,8 @@ Pixelfx được phân phối theo giấy phép MIT. Giấy phép gốc và thô
 
 ## Nguồn nghệ thuật CC0
 
-- [JaiGod/rpg-pixel-pack](https://github.com/JaiGod/rpg-pixel-pack) tại commit `7f7c682f49da4a40d7dd4805a27051b76d002950`: sprite sheet cho bốn lớp nhân vật, NPC, linh thú, boss, icon trang bị và cảnh quan. Bộ ảnh/animation được ghi là CC0 1.0; mã nguồn là MIT.
+- [JaiGod/rpg-pixel-pack](https://github.com/JaiGod/rpg-pixel-pack) tại commit `7f7c682f49da4a40d7dd4805a27051b76d002950`: sprite sheet cho NPC, linh thú, boss, icon trang bị và cảnh quan. Bộ ảnh/animation được ghi là CC0 1.0; mã nguồn là MIT.
 - [psy88620/game-assets](https://github.com/psy88620/game-assets) tại commit `4741995032e62412ed0aff41a9f7d6949e6c77cf`: icon bình đan dược, nhẫn, bùa và giáp bổ sung, phát hành CC0 1.0.
+- [spriteai-org/free-cc0-pixel-game-kits](https://github.com/spriteai-org/free-cc0-pixel-game-kits) tại commit `6f454fca9efc6787d0edaee8dcd6ae4bef07836c`: bộ nhân vật CC0 1.0 được duyệt cho bốn lớp — Kestrel (Kiếm Tu), Candy Cane Elf recolor tím (Tà Tu), Gingerbread Soldier (Thể Tu) và Poppy Farmer (Đan Đạo). Metadata Aseprite gốc được giữ cạnh sprite để kiểm tra animation và crop chân dung.
 
-Các tệp đã dùng được lưu trong `src/assets/`; giấy phép gốc nằm trong `src/assets/licenses/`. Renderer có fallback đồ họa để game vẫn hiển thị trong khi ảnh đang tải.
+Các tệp đã dùng được lưu trong `src/assets/`; giấy phép gốc nằm trong `src/assets/licenses/`. SpriteAI giữ pixel gốc khi render để không làm mờ đường nét; pixelfx vẫn phụ trách hiệu ứng. Renderer có fallback đồ họa để game vẫn hiển thị trong khi ảnh đang tải.

@@ -3,6 +3,7 @@ import { CLASSES, INGREDIENTS, ZONES, zoneAt } from "./data.js";
 import {
   CLASS_ART, ENEMY_ART, ENVIRONMENT_ART, drawSprite, itemArtUrl, pillArtUrl,
 } from "./assets.js";
+import { CLASS_SPRITE_METADATA } from "./spriteai.js";
 
 const VIEW_W = 480;
 const VIEW_H = 270;
@@ -20,11 +21,26 @@ const directionRow = (direction) => direction === "up" ? 1 : direction === "left
 const loopFrame = (time, fps, count) => Math.floor(time * fps) % count;
 
 function drawClassSprite(ctx, player, x, y, time) {
-  const art = CLASS_ART[player.classId] ?? CLASS_ART.sword;
+  const art = CLASS_ART[player.classId];
+  if (!art) return false;
   const direction = player.direction ?? (player.facing < 0 ? "left" : "down");
-  const row = directionRow(direction);
   const attacking = (player.attackAnim ?? 0) > 0;
   const moving = !!player.moving && !attacking;
+  const metadata = CLASS_SPRITE_METADATA[player.classId];
+  if (metadata) {
+    const action = attacking ? "attack" : moving ? "walk" : "idle";
+    const clip = metadata.animations[action][direction] ?? metadata.animations[action].down;
+    // Gameplay keeps its existing 0.32 s attack window; compress the source
+    // clip into that window instead of changing combat timing.
+    const progress = 1 - Math.max(0, Math.min(1, (player.attackAnim ?? 0) / 0.32));
+    const frameIndex = attacking
+      ? Math.min(clip.count - 1, Math.floor(progress * clip.count))
+      : loopFrame(time, clip.fps, clip.count);
+    return drawSprite(ctx, art.sheet, {
+      sx: clip.x + frameIndex * clip.w, sy: clip.y, sw: clip.w, sh: clip.h,
+    }, x, y, clip.w, clip.h, { flip: clip.flip });
+  }
+  const row = directionRow(direction);
   const animationRow = attacking ? 9 + row : moving ? 3 + row : row;
   const frames = attacking ? 4 : moving ? 6 : 4;
   const fps = attacking ? 12 : moving ? 10 : 6;
@@ -231,8 +247,9 @@ export function drawPlayer(ctx, player, camera, time, stats) {
     ctx.beginPath(); ctx.ellipse(x, y - 19, 20, 26, 0, 0, Math.PI * 2); ctx.stroke();
   }
   if (drawClassSprite(ctx, player, x, y, time)) {
-    rect(ctx, x - 10, y - 52, 20, 3, "#14251f");
-    rect(ctx, x - 9, y - 51, 18 * Math.min(1, (player.level % 10) / 10 || 1), 1, cls.color);
+    const spriteHeight = CLASS_SPRITE_METADATA[player.classId]?.frameHeight ?? 48;
+    rect(ctx, x - 10, y - spriteHeight - 4, 20, 3, "#14251f");
+    rect(ctx, x - 9, y - spriteHeight - 3, 18 * Math.min(1, (player.level % 10) / 10 || 1), 1, cls.color);
     return;
   }
   ctx.save();

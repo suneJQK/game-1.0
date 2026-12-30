@@ -150,7 +150,7 @@ function renderStart() {
         </div>
       </section>
     </main>
-    <footer class="start-footer"><span>Một hành trình tu tiên trong thế giới pixel.</span><span class="asset-credits"><a href="https://github.com/JaiGod/rpg-pixel-pack" target="_blank" rel="noreferrer">RPG Pixel Pack</a> · <a href="https://github.com/psy88620/game-assets" target="_blank" rel="noreferrer">Game Assets</a> · <a href="https://github.com/patch-gg/pixelfx/tree/main" target="_blank" rel="noreferrer">pixelfx</a></span></footer>`;
+    <footer class="start-footer"><span>Một hành trình tu tiên trong thế giới pixel.</span><span class="asset-credits"><a href="https://github.com/JaiGod/rpg-pixel-pack" target="_blank" rel="noreferrer">RPG Pixel Pack</a> · <a href="https://github.com/psy88620/game-assets" target="_blank" rel="noreferrer">Game Assets</a> · <a href="https://github.com/spriteai-org/free-cc0-pixel-game-kits" target="_blank" rel="noreferrer">SpriteAI CC0</a> · <a href="https://github.com/patch-gg/pixelfx/tree/main" target="_blank" rel="noreferrer">pixelfx</a></span></footer>`;
   startScreen.querySelectorAll("[data-class]").forEach((button) => button.addEventListener("click", () => { selectedClass = button.dataset.class; renderStart(); }));
   $("#start-button")?.addEventListener("click", startNewGame);
   $("#continue-button")?.addEventListener("click", continueGame);
