@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101b1a" />
+    <meta name="description" content="Tu Tiên: Chân Kinh 200 — RPG thế giới mở tu tiên luyện cấp, đánh boss, đan dược và trang bị." />
+    <title>Tu Tiên · Chân Kinh 200</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23101b1a'/%3E%3Cpath d='M32 7 38 25 56 32 38 39 32 57 26 39 8 32 26 25Z' fill='%23d8b56a'/%3E%3Ccircle cx='32' cy='32' r='7' fill='%2368d8c0'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas" width="480" height="270" aria-label="Thế giới Tu Tiên"></canvas>
+      <div class="canvas-vignette"></div>
+      <div id="start-screen"></div>
+      <div id="hud" class="hidden"></div>
+      <div id="modal-root"></div>
+      <div id="toast-root" aria-live="polite"></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

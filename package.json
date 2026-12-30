@@ -1,0 +1,16 @@
+{
+  "name": "tu-tien-chan-kinh-200",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Tu Tiên: Chân Kinh 200 — an open-world cultivation RPG with pixelfx effects.",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "vite": "^6.1.0"
+  }
+}
