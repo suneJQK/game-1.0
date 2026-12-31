@@ -1,30 +1,15 @@
 import {
   CLASSES, MAX_LEVEL, WORLD, ZONES, ENEMY_TYPES, INGREDIENTS, PILLS, RECIPES, QUESTS,
   createPlayer, getStats, makeItem, rollQuality, xpForLevel, cultivationFor, zoneAt,
+  getSkillRank, getSkillStats, skillUpgradeCost, SKILL_MAX_RANK,
 } from "./data.js";
+import {
+  STORY_CHAPTERS, ENDINGS, DIALOGUES, CODEX_ENTRIES, createStoryState,
+  getStoryChapter as getStoryChapterFromState, normalizeStoryState,
+} from "./story.js";
 import { generateWorld, buildGroundCanvas, isBlocked, mulberry32 } from "./world.js";
 import { Renderer, VIEW_W, VIEW_H } from "./render.js";
-import { createFx } from "./vendor/pixelfx/core/index.js";
-import * as swordSlash from "./vendor/pixelfx/fx/melee/sword-slash.js";
-import * as fireball from "./vendor/pixelfx/fx/fire/fireball.js";
-import * as campfire from "./vendor/pixelfx/fx/fire/campfire.js";
-import * as iceCrystal from "./vendor/pixelfx/fx/ice/ice-crystal.js";
-import * as healingBloom from "./vendor/pixelfx/fx/nature/healing-bloom.js";
-import * as crystalShard from "./vendor/pixelfx/fx/pickups/crystal-shard.js";
-import * as magicCircle from "./vendor/pixelfx/fx/arcane/magic-circle-cast.js";
-import * as shadowFlames from "./vendor/pixelfx/fx/shadow/shadow-flames.js";
-import * as shadowTendrils from "./vendor/pixelfx/fx/shadow/shadow-tendrils.js";
 
-const PALETTES = {
-  sword: ["#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#b8c9e8", "#e8f1ff", "#ffffff", "#ffffff"],
-  shadow: ["#21132f", "#3d255c", "#6e4b91", "#a678d4", "#c28cff", "#ead4ff", "#ffffff", "#ffffff"],
-  body: ["#4a2d1a", "#80512a", "#b77b3e", "#e6b76a", "#ffe0a3", "#fff3d0", "#ffffff", "#ffffff"],
-  alchemist: ["#123d2a", "#24582a", "#357a34", "#52a03e", "#75e6a0", "#c8ffda", "#ffffff", "#ffffff"],
-};
-const FIRE_PALETTE = ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6"];
-const HEAL_PALETTE = ["#0c1a10", "#173a1a", "#24582a", "#357a34", "#52a03e", "#86c84e", "#c4ec7a", "#f4ffd0"];
-const ICE_PALETTE = ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"];
-const SHADOW_PALETTE = ["#100d18", "#21132f", "#3d255c", "#6e4b91", "#a678d4", "#c28cff", "#ead4ff", "#ffffff"];
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
@@ -49,6 +34,9 @@ export class Game {
     this.keys = {};
     this.mouse = { x: VIEW_W / 2, y: VIEW_H / 2, active: false };
     this.cooldowns = {};
+    this.autoBattle = false;
+    this.autoTarget = null;
+    this.autoSkillTimer = 0;
     this.buffs = [];
     this.shake = 0;
     this.saveTimer = 0;
@@ -78,8 +66,8 @@ export class Game {
     this.telegraphs = [];
     this.loots = [];
     this.nodes = this.world.nodes.map((n) => ({ ...n, active: true, respawn: 0 }));
-    // A persistent pixelfx campfire makes the hub feel alive from the first frame.
-    this.spawnFx(campfire, 198, 198, { palette: FIRE_PALETTE, seed: 3 }, null);
+    // A persistent campfire sprite sheet makes the hub feel alive from the first frame.
+    this.spawnFx("campfire", 198, 198, { seed: 3 }, null);
     this.spawnInitialEnemies();
   }
 
@@ -96,10 +84,16 @@ export class Game {
         discovered: Array.isArray(saved.discovered) && saved.discovered.length ? saved.discovered : ["town"],
         bossKillsByType: { ...(saved.bossKillsByType ?? {}) },
         questsCompleted: Array.isArray(saved.questsCompleted) ? saved.questsCompleted : [],
+        codex: Array.isArray(saved.codex) ? saved.codex : ["town"],
       };
     } else {
       this.player = base;
     }
+    this.player.skillRanks = { ...(this.player.skillRanks ?? {}) };
+    this.player.skillPoints = Math.max(0, Math.floor(Number(this.player.skillPoints) || 0));
+    this.player.story = normalizeStoryState(this.player.story, this.player.bossKillsByType);
+    this.player.codex = Array.isArray(this.player.codex) ? this.player.codex : ["town"];
+    if (!this.player.codex.includes("town")) this.player.codex.unshift("town");
     this.player.level = clamp(Math.floor(Number(this.player.level) || 1), 1, MAX_LEVEL);
     if (!this.player.discovered.includes("town")) this.player.discovered.unshift("town");
     this.stats = getStats(this.player);
@@ -121,6 +115,9 @@ export class Game {
     this.player.invuln = 0;
     this.player.attackCooldown = 0;
     this.cooldowns = {};
+    this.autoBattle = false;
+    this.autoTarget = null;
+    this.autoSkillTimer = 0;
     this.buffs = [];
     this.keys = {};
     this.mode = "playing";
@@ -130,6 +127,7 @@ export class Game {
     this.shake = 0;
     this.saveTimer = 0;
     this.currentZone = zoneAt(this.player.x, this.player.y).id;
+    this.unlockCodex(this.currentZone, true);
     this.resetEntities();
     this.updateCamera(1, true);
     this.emit("started", { player: this.player });
@@ -140,6 +138,8 @@ export class Game {
     this.mode = "menu";
     this.modalOpen = false;
     this.keys = {};
+    this.autoBattle = false;
+    this.autoTarget = null;
     this.emit("menu");
   }
 
@@ -150,9 +150,11 @@ export class Game {
       savedAt: Date.now(),
       player: {
         classId: p.classId, name: p.name, level: p.level, xp: p.xp, gold: p.gold, spiritStones: p.spiritStones,
+        skillPoints: p.skillPoints ?? 0, skillRanks: p.skillRanks ?? {},
         hp: p.hp, mp: p.mp, equipment: p.equipment, inventory: p.inventory, ingredients: p.ingredients, pills: p.pills,
         x: p.x, y: p.y, discovered: p.discovered, kills: p.kills, bossKills: p.bossKills, herbs: p.herbs,
         questsCompleted: p.questsCompleted, playTime: p.playTime, bossKillsByType: p.bossKillsByType ?? {},
+        story: p.story ?? createStoryState(), codex: p.codex ?? ["town"],
       },
     };
   }
@@ -172,7 +174,7 @@ export class Game {
   bindInput() {
     window.addEventListener("keydown", (event) => {
       if (this.mode !== "playing" || this.modalOpen) return;
-      const gameKeys = ["Space", "KeyQ", "KeyE", "KeyR", "KeyF", "Digit1", "Digit2", "Digit3", "Digit4", "KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+      const gameKeys = ["Space", "KeyQ", "KeyE", "KeyR", "KeyT", "KeyF", "Digit1", "Digit2", "Digit3", "Digit4", "KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
       if (gameKeys.includes(event.code)) event.preventDefault();
       this.keys[event.code] = true;
       if (event.repeat) return;
@@ -180,6 +182,7 @@ export class Game {
       if (event.code === "KeyQ") this.useSkill(0);
       if (event.code === "KeyE") this.useSkill(1);
       if (event.code === "KeyR") this.useSkill(2);
+      if (event.code === "KeyT") this.toggleAutoBattle();
       if (event.code === "KeyF") this.interact();
       if (event.code === "Digit1") this.usePill("heal");
       if (event.code === "Digit2") this.usePill("mana");
@@ -208,6 +211,102 @@ export class Game {
     this.stats = getStats(this.player);
     this.player.hp = clamp(this.player.hp, 0, this.stats.maxHp);
     this.player.mp = clamp(this.player.mp, 0, this.stats.maxMp);
+  }
+
+  getStoryState() {
+    // Saved games are migrated in start(); never infer progress again during play.
+    this.player.story = normalizeStoryState(this.player.story, {});
+    return this.player.story;
+  }
+
+  getCurrentStoryChapter() {
+    return getStoryChapterFromState(this.getStoryState());
+  }
+
+  getStoryProgress() {
+    const story = this.getStoryState();
+    const chapter = getStoryChapterFromState(story);
+    const kills = chapter.bossKind ? (this.player.bossKillsByType?.[chapter.bossKind] ?? 0) : 0;
+    return {
+      chapter, number: story.chapter, completed: story.completed, ending: story.ending,
+      current: chapter.bossKind ? Math.min(1, kills) : story.ending ? 1 : 0,
+      target: 1,
+    };
+  }
+
+  unlockCodex(id, silent = false) {
+    if (!CODEX_ENTRIES.some((entry) => entry.id === id)) return false;
+    this.player.codex ??= [];
+    if (this.player.codex.includes(id)) return false;
+    this.player.codex.push(id);
+    if (!silent) {
+      const entry = CODEX_ENTRIES.find((item) => item.id === id);
+      this.toast(`Đã ghi vào nhật ký: ${entry.title}`, "quest");
+      this.emit("codex", { id });
+    }
+    return true;
+  }
+
+  completeStoryChapterForBoss(kind) {
+    const story = this.getStoryState();
+    let chapter = getStoryChapterFromState(story);
+    if (!chapter?.bossKind || chapter.bossKind !== kind || story.completed.includes(chapter.id)) return false;
+    const completedChapters = [];
+    while (chapter?.bossKind && !story.completed.includes(chapter.id)) {
+      const alreadyDefeated = (this.player.bossKillsByType?.[chapter.bossKind] ?? 0) > 0;
+      if (!alreadyDefeated && chapter.bossKind !== kind) break;
+      story.completed.push(chapter.id);
+      story.chapter = Math.min(STORY_CHAPTERS.length, STORY_CHAPTERS.indexOf(chapter) + 2);
+      const reward = chapter.reward ?? {};
+      this.player.gold += reward.gold ?? 0;
+      this.player.spiritStones += reward.spiritStones ?? 0;
+      this.unlockCodex(chapter.codex, true);
+      this.toast(`${chapter.act} đã hoàn thành: ${chapter.title}`, "quest");
+      completedChapters.push(chapter);
+      chapter = getStoryChapterFromState(story);
+    }
+    if (!completedChapters.length) return false;
+    this.emit("story", { type: "chapter", chapters: completedChapters, chapter: completedChapters.at(-1), nextChapter: getStoryChapterFromState(story) });
+    this.refresh();
+    return true;
+  }
+
+  chooseEnding(endingId) {
+    const story = this.getStoryState();
+    if (story.chapter !== STORY_CHAPTERS.length || story.ending) return false;
+    const ending = ENDINGS.find((item) => item.id === endingId);
+    if (!ending) return false;
+    story.ending = ending.id;
+    const reward = ending.reward ?? {};
+    this.player.gold += reward.gold ?? 0;
+    this.player.spiritStones += reward.spiritStones ?? 0;
+    this.unlockCodex("chan-kinh", true);
+    this.toast(`Kết thúc: ${ending.name}`, "quest");
+    this.emit("story", { type: "ending", ending });
+    this.refresh();
+    return true;
+  }
+
+  getDialogue(npcId) {
+    const base = DIALOGUES[npcId];
+    if (!base) return null;
+    const story = this.getStoryState();
+    if (npcId === "elder") {
+      if (story.ending) {
+        const ending = ENDINGS.find((item) => item.id === story.ending);
+        return { ...base, lines: ending?.epilogue ?? base.lines, choices: [] };
+      }
+      const chapter = getStoryChapterFromState(story);
+      const flag = `intro-${chapter.id}`;
+      const firstMeeting = !story.flags[flag];
+      story.flags[flag] = true;
+      const lines = firstMeeting ? chapter.intro : [chapter.hint ?? base.lines[0]];
+      const choices = story.chapter === STORY_CHAPTERS.length
+        ? ENDINGS.map((ending) => ({ id: ending.id, label: ending.name, description: ending.description }))
+        : [];
+      return { ...base, lines, choices };
+    }
+    return { ...base, lines: base.lines, choices: [] };
   }
 
   buffStats() {
@@ -249,8 +348,11 @@ export class Game {
     this.player.shield = Math.max(0, (this.player.shield ?? 0) - dt);
     for (const key of Object.keys(this.cooldowns)) this.cooldowns[key] = Math.max(0, this.cooldowns[key] - dt);
     this.buffs = this.buffs.filter((b) => b.until > this.time);
+    this.autoSkillTimer = Math.max(0, (this.autoSkillTimer ?? 0) - dt);
+    this.updateAutoTarget();
 
     this.updatePlayer(dt);
+    this.updateAutoBattle(dt);
     this.updateNodes(dt);
     this.updateEnemies(dt);
     this.updateTelegraphs(dt);
@@ -273,12 +375,93 @@ export class Game {
     this.refresh();
   }
 
+  toggleAutoBattle() {
+    if (this.dead || this.modalOpen) return false;
+    this.autoBattle = !this.autoBattle;
+    this.autoTarget = null;
+    this.autoSkillTimer = 0;
+    this.emit("autobattle", { active: this.autoBattle });
+    this.toast(this.autoBattle ? "Đã bật tự động đánh. Nhân vật sẽ chọn mục tiêu và dùng kỹ năng." : "Đã tắt tự động đánh.", this.autoBattle ? "success" : "info");
+    this.refresh();
+    return this.autoBattle;
+  }
+
+  updateAutoTarget() {
+    if (!this.autoBattle) { this.autoTarget = null; return; }
+    this.autoTarget = this.enemies
+      .filter((enemy) => !enemy.dead && dist(enemy, this.player) <= 420)
+      .sort((a, b) => dist(a, this.player) - dist(b, this.player))[0] ?? null;
+  }
+
+  autoCombatRange(target) {
+    const cls = CLASSES[this.player.classId] ?? CLASSES.sword;
+    const base = cls.id === "alchemist" ? 180 : cls.id === "body" ? 42 : 52;
+    return base + (target?.radius ?? 0) * 0.5;
+  }
+
+  canUseSkill(index) {
+    const base = CLASSES[this.player.classId]?.skills[index];
+    if (!base || this.player.level < base.unlock) return false;
+    const skill = getSkillStats(this.player, base);
+    return (this.cooldowns[skill.id] ?? 0) <= 0 && this.player.mp >= skill.mp;
+  }
+
+  updateAutoBattle() {
+    if (!this.autoBattle || this.modalOpen || this.dead) return;
+    const cls = CLASSES[this.player.classId] ?? CLASSES.sword;
+    const hpRatio = this.player.hp / this.stats.maxHp;
+    if (this.autoSkillTimer <= 0) {
+      if (cls.id === "alchemist" && hpRatio < 0.45 && this.canUseSkill(0)) {
+        if (this.useSkill(0, { silent: true })) this.autoSkillTimer = 0.3;
+        return;
+      }
+      if (cls.id === "body" && hpRatio < 0.55 && this.player.shield <= 0 && this.canUseSkill(1)) {
+        if (this.useSkill(1, { silent: true })) this.autoSkillTimer = 0.3;
+        return;
+      }
+    }
+    const target = this.autoTarget;
+    if (!target || target.dead || this.autoSkillTimer > 0) return;
+    const distance = dist(target, this.player);
+    for (const index of [2, 1, 0]) {
+      const base = cls.skills[index];
+      if (!base || !this.canUseSkill(index)) continue;
+      const skill = getSkillStats(this.player, base);
+      if (skill.type === "heal" && hpRatio > 0.65) continue;
+      if (skill.type === "shield" && hpRatio > 0.75 && !target.boss) continue;
+      if (skill.type === "buff" && !target.boss && distance > 180) continue;
+      const inRange = skill.type === "projectile" ? distance <= 320
+        : skill.type === "dash" ? distance <= 220
+          : ["aoe", "drain"].includes(skill.type) ? distance <= skill.radius + target.radius
+            : true;
+      if (!inRange) continue;
+      if (this.useSkill(index, { silent: true, target })) {
+        this.autoSkillTimer = 0.22;
+        return;
+      }
+    }
+    const basicRange = cls.id === "alchemist" ? 190 : cls.id === "body" ? 47 : 57;
+    if (distance <= basicRange + target.radius && this.player.attackCooldown <= 0) {
+      this.basicAttack(target);
+      this.autoSkillTimer = 0.06;
+    }
+  }
+
   updatePlayer(dt) {
     let dx = 0, dy = 0;
-    if (this.keys.KeyA || this.keys.ArrowLeft) dx -= 1;
-    if (this.keys.KeyD || this.keys.ArrowRight) dx += 1;
-    if (this.keys.KeyW || this.keys.ArrowUp) dy -= 1;
-    if (this.keys.KeyS || this.keys.ArrowDown) dy += 1;
+    const target = this.autoBattle ? this.autoTarget : null;
+    if (target && !target.dead) {
+      const distance = dist(target, this.player);
+      if (distance > this.autoCombatRange(target)) {
+        dx = (target.x - this.player.x) / distance;
+        dy = (target.y - this.player.y) / distance;
+      }
+    } else {
+      if (this.keys.KeyA || this.keys.ArrowLeft) dx -= 1;
+      if (this.keys.KeyD || this.keys.ArrowRight) dx += 1;
+      if (this.keys.KeyW || this.keys.ArrowUp) dy -= 1;
+      if (this.keys.KeyS || this.keys.ArrowDown) dy += 1;
+    }
     const length = Math.hypot(dx, dy) || 1;
     dx /= length; dy /= length;
     this.player.moving = !!(dx || dy);
@@ -303,8 +486,9 @@ export class Game {
     this.currentZone = zone.id;
     if (!this.player.discovered.includes(zone.id)) {
       this.player.discovered.push(zone.id);
+      this.unlockCodex(zone.id, true);
       this.toast(`Đã khám phá ${zone.name}.`, "discovery");
-      this.spawnFx(magicCircle, this.player.x, this.player.y, { palette: [zone.accent, zone.accent, zone.accent, zone.accent, zone.accent, zone.accent, "#ffffff", "#ffffff"], seed: 4 }, 1.5);
+      this.spawnFx("magicCircle", this.player.x, this.player.y, { seed: 4 }, 1.5);
     }
     this.emit("zone", { zone });
     this.refresh();
@@ -489,16 +673,16 @@ export class Game {
       t.dead = true;
       if (dist(t, this.player) < t.r) this.damagePlayer(t.damage, t);
       if (t.type === "fire") {
-        this.spawnFx(fireball, t.x, t.y - 5, { angle: -0.4, palette: FIRE_PALETTE, seed: 5 }, 1.2);
+        this.spawnFx("fireball", t.x, t.y - 5, { angle: -0.4, seed: 5 }, 1.2);
         for (let i = 0; i < 7; i++) {
           const a = i / 7 * Math.PI * 2;
           this.spawnProjectile({ x: t.x, y: t.y - 8, vx: Math.cos(a) * 75, vy: Math.sin(a) * 75, damage: t.damage * 0.45, owner: "enemy", color: "#ff8a2a", radius: 5, boss: true, type: "fire" });
         }
       } else if (t.type === "shadow") {
-        this.spawnFx(shadowFlames, t.x, t.y, { palette: SHADOW_PALETTE, seed: 12 }, 2.4);
-        this.spawnFx(shadowTendrils, t.x, t.y, { palette: SHADOW_PALETTE, seed: 8 }, 2.5);
+        this.spawnFx("shadowFlames", t.x, t.y, { seed: 12 }, 2.4);
+        this.spawnFx("shadowTendrils", t.x, t.y, { seed: 8 }, 2.5);
       } else {
-        this.spawnFx(magicCircle, t.x, t.y, { palette: ICE_PALETTE, seed: 6 }, 2.2);
+        this.spawnFx("magicCircle", t.x, t.y, { seed: 6 }, 2.2);
       }
       this.addParticles(t.x, t.y - 5, t.color, 18);
       this.shake = Math.max(this.shake, 0.35);
@@ -506,9 +690,13 @@ export class Game {
     this.telegraphs = this.telegraphs.filter((t) => !t.dead);
   }
 
-  getAim() {
+  getAim(target = null) {
     let tx, ty;
-    if (this.mouse.active) {
+    const autoTarget = target ?? (this.autoBattle ? this.autoTarget : null);
+    if (autoTarget && !autoTarget.dead) {
+      tx = autoTarget.x;
+      ty = autoTarget.y;
+    } else if (this.mouse.active) {
       tx = this.camera.x + this.mouse.x;
       ty = this.camera.y + this.mouse.y;
     } else {
@@ -520,10 +708,10 @@ export class Game {
     return { angle, dx: Math.cos(angle), dy: Math.sin(angle), tx, ty };
   }
 
-  basicAttack() {
-    if (this.mode !== "playing" || this.modalOpen || this.dead || this.player.attackCooldown > 0) return;
+  basicAttack(target = null) {
+    if (this.mode !== "playing" || this.modalOpen || this.dead || this.player.attackCooldown > 0) return false;
     const cls = CLASSES[this.player.classId];
-    const aim = this.getAim();
+    const aim = this.getAim(target);
     this.player.facing = aim.dx < 0 ? -1 : 1;
     this.player.direction = Math.abs(aim.dy) > Math.abs(aim.dx) ? (aim.dy < 0 ? "up" : "down") : (aim.dx < 0 ? "left" : "right");
     this.player.attackCooldown = cls.id === "body" ? 0.62 : 0.42;
@@ -534,7 +722,7 @@ export class Game {
         vx: aim.dx * 175, vy: aim.dy * 175, damage: this.buffStats().attack,
         owner: "player", color: cls.color, radius: 4, skill: "basic",
       });
-      return;
+      return true;
     }
     const range = cls.id === "body" ? 47 : 57;
     let hits = 0;
@@ -547,27 +735,30 @@ export class Game {
         hits++;
       }
     }
-    this.spawnFx(swordSlash, this.player.x, this.player.y - 2, { angle: aim.angle, palette: PALETTES[cls.id], radius: cls.id === "body" ? 36 : 44, seed: Math.floor(this.time * 10) }, 0.8);
+    this.spawnFx("swordSlash", this.player.x, this.player.y - 2, { angle: aim.angle, radius: cls.id === "body" ? 36 : 44, seed: Math.floor(this.time * 10) }, 0.8);
     if (hits) this.shake = Math.max(this.shake, 0.12);
+    return true;
   }
 
-  useSkill(index) {
-    if (this.mode !== "playing" || this.modalOpen || this.dead) return;
-    const cls = CLASSES[this.player.classId];
-    const skill = cls.skills[index];
-    if (!skill) return;
+  useSkill(index, options = {}) {
+    const silent = options.silent ?? false;
+    if (this.mode !== "playing" || this.modalOpen || this.dead) return false;
+    const cls = CLASSES[this.player.classId] ?? CLASSES.sword;
+    const baseSkill = cls.skills[index];
+    if (!baseSkill) return false;
+    const skill = getSkillStats(this.player, baseSkill);
     if (this.player.level < skill.unlock) {
-      this.toast(`${skill.name} mở khóa ở cấp ${skill.unlock}.`, "warning");
-      return;
+      if (!silent) this.toast(`${skill.name} mở khóa ở cấp ${skill.unlock}.`, "warning");
+      return false;
     }
-    if ((this.cooldowns[skill.id] ?? 0) > 0) return;
+    if ((this.cooldowns[skill.id] ?? 0) > 0) return false;
     if (this.player.mp < skill.mp) {
-      this.toast("Linh lực không đủ.", "warning");
-      return;
+      if (!silent) this.toast("Linh lực không đủ.", "warning");
+      return false;
     }
     this.player.mp -= skill.mp;
     this.cooldowns[skill.id] = skill.cooldown;
-    const aim = this.getAim();
+    const aim = this.getAim(options.target ?? null);
     this.player.facing = aim.dx < 0 ? -1 : 1;
     this.player.direction = Math.abs(aim.dy) > Math.abs(aim.dx) ? (aim.dy < 0 ? "up" : "down") : (aim.dx < 0 ? "left" : "right");
     this.player.attackAnim = 0.32;
@@ -582,23 +773,23 @@ export class Game {
         const targets = this.enemies.filter((e) => !e.dead && dist(e, this.player) <= skill.radius + e.radius);
         for (const e of targets) this.damageEnemy(e, power, { source: skill.id });
         if (skill.id === "sword-rain") {
-          for (let i = 0; i < 5; i++) this.spawnFx(swordSlash, this.player.x + Math.cos(i * 1.256) * 45, this.player.y + Math.sin(i * 1.256) * 25, { angle: i * 1.256, palette: PALETTES.sword, radius: 38, seed: i + 2 }, 0.8);
+          for (let i = 0; i < 5; i++) this.spawnFx("swordSlash", this.player.x + Math.cos(i * 1.256) * 45, this.player.y + Math.sin(i * 1.256) * 25, { angle: i * 1.256, radius: 38, seed: i + 2 }, 0.8);
         } else if (skill.id === "shadow-flame" || skill.id === "alchemist-poison") {
           const target = targets.sort((a, b) => dist(a, this.player) - dist(b, this.player))[0] ?? { x: aim.tx, y: aim.ty };
-          this.spawnFx(shadowFlames, target.x, target.y, { palette: skill.id === "alchemist-poison" ? HEAL_PALETTE : SHADOW_PALETTE, seed: 12 }, 2.4);
+          this.spawnFx("shadowFlames", target.x, target.y, { seed: 12 }, 2.4);
         } else {
-          this.spawnFx(magicCircle, this.player.x, this.player.y, { palette: PALETTES.body, seed: 6 }, 2.2);
+          this.spawnFx("magicCircle", this.player.x, this.player.y, { seed: 6 }, 2.2);
           this.addParticles(this.player.x, this.player.y, cls.color, 20);
         }
         this.shake = Math.max(this.shake, 0.28);
         break;
       }
       case "dash": {
-        const distance = 95;
+        const distance = 95 + (skill.rank - 1) * 8;
         this.moveWithCollision(this.player, aim.dx * distance, aim.dy * distance, 8);
         for (const e of this.enemies) if (!e.dead && dist(e, this.player) < skill.radius + e.radius) this.damageEnemy(e, power, { source: skill.id });
-        this.spawnFx(swordSlash, this.player.x, this.player.y - 2, { angle: aim.angle, palette: PALETTES.sword, radius: 62, seed: 9 }, 0.8);
-        this.spawnFx(magicCircle, this.player.x, this.player.y, { palette: PALETTES.sword, seed: 6 }, 1.8);
+        this.spawnFx("swordSlash", this.player.x, this.player.y - 2, { angle: aim.angle, radius: 62, seed: 9 }, 0.8);
+        this.spawnFx("magicCircle", this.player.x, this.player.y, { seed: 6 }, 1.8);
         this.shake = 0.4;
         break;
       }
@@ -607,35 +798,66 @@ export class Game {
         for (const e of this.enemies) if (!e.dead && dist(e, this.player) < skill.radius + e.radius) {
           const before = e.hp;
           this.damageEnemy(e, power, { source: skill.id });
-          healing += Math.max(0, before - Math.max(0, e.hp)) * 0.35;
+          healing += Math.max(0, before - Math.max(0, e.hp)) * (0.35 + (skill.rank - 1) * 0.03);
         }
         this.player.hp = Math.min(this.stats.maxHp, this.player.hp + healing);
-        this.spawnFx(shadowFlames, this.player.x, this.player.y, { palette: SHADOW_PALETTE, seed: 12 }, 2.4);
+        this.spawnFx("shadowFlames", this.player.x, this.player.y, { seed: 12 }, 2.4);
         this.addParticles(this.player.x, this.player.y - 15, "#c28cff", 16);
         break;
       }
       case "heal": {
         const amount = this.stats.maxHp * skill.power;
         this.player.hp = Math.min(this.stats.maxHp, this.player.hp + amount);
-        this.spawnFx(healingBloom, this.player.x, this.player.y, { palette: HEAL_PALETTE, seed: 4 }, 3.3);
+        this.spawnFx("healingBloom", this.player.x, this.player.y, { seed: 4 }, 3.3);
         this.addFloaters(this.player.x, this.player.y - 42, `+${Math.round(amount)}`, "#75e6a0");
         break;
       }
       case "shield": {
-        this.player.shield = 6;
-        this.spawnFx(magicCircle, this.player.x, this.player.y, { palette: PALETTES.body, seed: 6 }, 2.2);
-        this.toast("Kim Cang Bảo Thể đã kích hoạt.", "success");
+        this.player.shield = 6 + (skill.rank - 1) * 1.5;
+        this.spawnFx("magicCircle", this.player.x, this.player.y, { seed: 6 }, 2.2);
+        if (!silent) this.toast(`Kim Cang Bảo Thể đã kích hoạt · ${this.player.shield.toFixed(1)} giây.`, "success");
         break;
       }
       case "buff": {
-        this.buffs.push({ stat: "attack", multiplier: 1 + skill.power, until: this.time + 20 });
-        this.spawnFx(healingBloom, this.player.x, this.player.y, { palette: ["#2b1740", "#4b2b68", "#6e4b91", "#a678d4", "#c28cff", "#ead4ff", "#ffffff", "#ffffff"], seed: 4 }, 3.3);
-        this.toast("Linh Đan: Tấn công +35% trong 20 giây.", "success");
+        const duration = 20 + (skill.rank - 1) * 4;
+        this.buffs.push({ stat: "attack", multiplier: 1 + skill.power, until: this.time + duration });
+        this.spawnFx("healingBloom", this.player.x, this.player.y, { seed: 4 }, 3.3);
+        if (!silent) this.toast(`Linh Đan: Tấn công +${Math.round(skill.power * 100)}% trong ${duration} giây.`, "success");
         break;
       }
       default: break;
     }
     this.refresh();
+    return true;
+  }
+
+  upgradeSkill(skillId) {
+    const cls = CLASSES[this.player.classId] ?? CLASSES.sword;
+    const baseSkill = cls.skills.find((skill) => skill.id === skillId);
+    if (!baseSkill) return false;
+    if (this.player.level < baseSkill.unlock) {
+      this.toast(`${baseSkill.name} mở khóa ở cấp ${baseSkill.unlock}.`, "warning");
+      return false;
+    }
+    const rank = getSkillRank(this.player, baseSkill);
+    if (rank >= SKILL_MAX_RANK) {
+      this.toast(`${baseSkill.name} đã đạt bậc tối đa.`, "info");
+      return false;
+    }
+    const cost = skillUpgradeCost(rank);
+    const points = Math.max(0, Math.floor(Number(this.player.skillPoints) || 0));
+    if (points < cost) {
+      this.toast(`Cần ${cost} điểm kỹ năng để nâng ${baseSkill.name}.`, "warning");
+      return false;
+    }
+    this.player.skillPoints = points - cost;
+    this.player.skillRanks ??= {};
+    this.player.skillRanks[skillId] = rank + 1;
+    this.spawnFx("magicCircle", this.player.x, this.player.y, { seed: 6 }, 1.8);
+    this.addParticles(this.player.x, this.player.y - 20, cls.color, 18);
+    this.toast(`${baseSkill.name} đã lên bậc ${rank + 1}.`, "success");
+    this.refresh();
+    return true;
   }
 
   usePill(id) {
@@ -652,7 +874,7 @@ export class Game {
     if (id === "defense") this.buffs.push({ stat: "defense", multiplier: 1.5, until: this.time + 20 });
     if (id === "attack") this.buffs.push({ stat: "attack", multiplier: 1.35, until: this.time + 20 });
     this.player.pills[id] -= 1;
-    this.spawnFx(healingBloom, this.player.x, this.player.y, { palette: id === "attack" ? SHADOW_PALETTE : HEAL_PALETTE, seed: 4 }, 3.3);
+    this.spawnFx("healingBloom", this.player.x, this.player.y, { seed: 4 }, 3.3);
     this.toast(`Đã dùng ${PILLS[id].name}.`, "success");
     this.refresh();
   }
@@ -671,7 +893,7 @@ export class Game {
     }
     this.projectiles.push(p);
     if (p.type === "fire") {
-      const effect = this.spawnFx(fireball, p.x, p.y, { palette: FIRE_PALETTE, seed: Math.floor(p.x + p.y) }, null, p);
+      const effect = this.spawnFx("fireball", p.x, p.y, { seed: Math.floor(p.x + p.y) }, null, p);
       effect.angle = () => Math.atan2(p.vy, p.vx);
       p.fxEffect = effect;
     }
@@ -703,9 +925,10 @@ export class Game {
     this.projectiles = this.projectiles.filter((p) => !p.dead);
   }
 
-  spawnFx(module, x, y, options = {}, ttl = 1, target = null) {
-    const fx = createFx(module, { ...options, x: 0, y: 0 });
-    const effect = { fx, x, y, ttl, age: 0, dead: false, stopped: false, target, angle: options.angle };
+  spawnFx(type, x, y, options = {}, ttl = 1, target = null) {
+    // Effect timing stays in the game loop; the renderer only displays an
+    // existing PNG/sprite sheet selected by this type.
+    const effect = { type, x, y, options, ttl, age: 0, dead: false, stopped: false, target, angle: options.angle };
     this.effects.push(effect);
     return effect;
   }
@@ -713,16 +936,9 @@ export class Game {
   updateEffects(dt) {
     for (const effect of this.effects) {
       if (effect.dead) continue;
-      if (effect.target?.dead || effect.target?.removed) {
-        effect.fx.stop(); effect.stopped = true;
-      }
+      if (effect.target?.dead || effect.target?.removed) effect.stopped = true;
       effect.age += dt;
-      if (effect.ttl != null && effect.age >= effect.ttl && !effect.stopped) {
-        effect.fx.stop(); effect.stopped = true;
-      }
-      effect.fx.update(dt);
-      if (effect.stopped && effect.fx.done()) effect.dead = true;
-      else if (!effect.stopped && !effect.fx.meta.loop && effect.fx.done()) effect.dead = true;
+      if (effect.stopped || (effect.ttl != null && effect.age >= effect.ttl)) effect.dead = true;
     }
     this.effects = this.effects.filter((e) => !e.dead);
   }
@@ -768,8 +984,10 @@ export class Game {
       this.player.bossKills += 1;
       this.player.bossKillsByType ??= {};
       this.player.bossKillsByType[enemy.kind] = (this.player.bossKillsByType[enemy.kind] ?? 0) + 1;
+      this.unlockCodex(enemy.kind, true);
+      this.unlockCodex(enemy.zone, true);
       this.toast(`Đã đánh bại ${enemy.name}!`, "boss");
-      this.spawnFx(magicCircle, enemy.x, enemy.y, { palette: enemy.kind === "fireSerpent" ? FIRE_PALETTE : SHADOW_PALETTE, seed: 6 }, 3.9);
+      this.spawnFx("magicCircle", enemy.x, enemy.y, { seed: 6 }, 3.9);
       this.spawnLoot(enemy, true);
       this.spawnLoot(enemy, true);
       this.player.pills.heal = (this.player.pills.heal ?? 0) + 1;
@@ -780,6 +998,7 @@ export class Game {
     this.dropIngredient(enemy);
     this.addParticles(enemy.x, enemy.y - enemy.radius, enemy.boss ? "#ffd36a" : "#b8f1ff", enemy.boss ? 35 : 14);
     this.checkLevelUp();
+    this.completeStoryChapterForBoss(enemy.kind);
     this.checkQuests();
     this.refresh();
   }
@@ -810,8 +1029,7 @@ export class Game {
       loot = { id: `loot-${Math.random()}`, x: enemy.x + (Math.random() - 0.5) * 30, y: enemy.y + (Math.random() - 0.5) * 20, pill, kind: "pill", life: 60, dead: false };
     }
     this.loots.push(loot);
-    const palette = loot.item?.quality === "heaven" ? ["#4a2d1a", "#80512a", "#b77b3e", "#e6b76a", "#ffd36a", "#fff3d0", "#ffffff", "#ffffff"] : loot.item?.quality === "primordial" ? SHADOW_PALETTE : ICE_PALETTE;
-    const effect = this.spawnFx(loot.kind === "pill" ? iceCrystal : crystalShard, loot.x, loot.y, { palette, seed: Math.floor(loot.x + loot.y) }, null, loot);
+    const effect = this.spawnFx(loot.kind === "pill" ? "iceCrystal" : "crystalShard", loot.x, loot.y, { seed: Math.floor(loot.x + loot.y) }, null, loot);
     loot.fxEffect = effect;
   }
 
@@ -861,6 +1079,7 @@ export class Game {
     while (this.player.level < MAX_LEVEL && this.player.xp >= xpForLevel(this.player.level)) {
       this.player.xp -= xpForLevel(this.player.level);
       this.player.level += 1;
+      this.player.skillPoints = (this.player.skillPoints ?? 0) + 1;
       leveled = true;
     }
     if (this.player.level >= MAX_LEVEL) this.player.xp = 0;
@@ -869,7 +1088,7 @@ export class Game {
     this.refreshStats();
     this.player.hp = this.stats.maxHp;
     this.player.mp = this.stats.maxMp;
-    this.spawnFx(magicCircle, this.player.x, this.player.y, { palette: PALETTES[this.player.classId], seed: 6 }, 3.9);
+    this.spawnFx("magicCircle", this.player.x, this.player.y, { seed: 6 }, 3.9);
     this.addParticles(this.player.x, this.player.y - 20, CLASSES[this.player.classId].color, 30);
     this.toast(`Đột phá! Đạt cấp ${this.player.level} · ${cultivationFor(this.player.level)}`, "level");
     this.emit("levelup", { level: this.player.level, stage: cultivationFor(this.player.level) });
@@ -912,7 +1131,7 @@ export class Game {
     }
     for (const npc of this.world.npcs) {
       const d = dist(npc, this.player);
-      if (d < bestDistance) { best = { type: npc.type, value: npc, label: npc.type === "furnace" ? "Mở luyện đan lô" : "Trò chuyện với Thanh Vân Cổ" }; bestDistance = d; }
+      if (d < bestDistance) { best = { type: npc.type, value: npc, label: npc.type === "furnace" ? "Mở luyện đan lô" : `Trò chuyện với ${npc.name}` }; bestDistance = d; }
     }
     return best;
   }
@@ -938,8 +1157,13 @@ export class Game {
     }
     if (interaction.type === "furnace") this.emit("open-modal", { modal: "recipes" });
     if (interaction.type === "npc") {
-      this.toast("Thanh Vân Cổ: “Linh khí không ngừng, đạo tâm mới bền.”", "info");
-      this.emit("open-modal", { modal: "character" });
+      const dialogue = this.getDialogue(interaction.value.id);
+      if (dialogue) {
+        this.emit("dialogue", dialogue);
+        this.refresh();
+      } else {
+        this.toast(`${interaction.value.name} chưa có lời thoại.`, "info");
+      }
     }
   }
 
@@ -948,6 +1172,9 @@ export class Game {
     this.dead = true;
     this.player.hp = 0;
     this.keys = {};
+    this.autoBattle = false;
+    this.autoTarget = null;
+    this.autoSkillTimer = 0;
     this.emit("death");
   }
 
@@ -962,6 +1189,8 @@ export class Game {
     this.currentZone = "town";
     this.projectiles = [];
     this.telegraphs = [];
+    this.autoTarget = null;
+    this.autoSkillTimer = 0;
     this.updateCamera(1, true);
     this.toast("Đã hồi sinh tại Thanh Vân Sơn Môn.", "success");
     this.refresh();
@@ -975,6 +1204,8 @@ export class Game {
     this.currentZone = zone.id;
     this.projectiles = [];
     this.telegraphs = [];
+    this.autoTarget = null;
+    this.autoSkillTimer = 0;
     this.updateCamera(1, true);
     this.toast(`Đã di chuyển đến ${zone.name}.`, "success");
     this.refresh();
@@ -996,7 +1227,7 @@ export class Game {
     }
     for (const [ingredient, count] of Object.entries(recipe.ingredients)) this.player.ingredients[ingredient] -= count;
     this.player.pills[recipe.pill] = (this.player.pills[recipe.pill] ?? 0) + 1;
-    this.spawnFx(healingBloom, this.player.x, this.player.y, { palette: recipe.pill === "attack" ? SHADOW_PALETTE : HEAL_PALETTE, seed: 4 }, 3.3);
+    this.spawnFx("healingBloom", this.player.x, this.player.y, { seed: 4 }, 3.3);
     this.toast(`Đã luyện thành công ${recipe.name}.`, "success");
     this.refresh();
     return true;

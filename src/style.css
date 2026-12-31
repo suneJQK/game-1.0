@@ -23,7 +23,7 @@ button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .45; }
 a { color: inherit; }
 .hidden { display: none !important; }
-.icon { width: 18px; height: 18px; flex: 0 0 auto; vertical-align: middle; }
+.icon { width: 18px; height: 18px; flex: 0 0 auto; vertical-align: middle; object-fit: contain; image-rendering: pixelated; image-rendering: crisp-edges; }
 kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 5px; border: 1px solid rgba(216,181,106,.42); border-bottom-color: rgba(216,181,106,.7); border-radius: 3px; background: rgba(216,181,106,.08); color: var(--gold-light); font: 10px/1 var(--font-body); letter-spacing: .04em; }
 
 #app { position: relative; width: 100%; height: 100%; isolation: isolate; }
@@ -190,9 +190,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 #minimap { display: block; width: 180px; height: 120px; border: 1px solid rgba(190,177,126,.15); image-rendering: pixelated; }
 .minimap-legend { display: flex; gap: 13px; margin-top: 6px; color: #879b8d; font-size: 8px; }
 .minimap-legend span { display: flex; align-items: center; gap: 4px; }
-.minimap-legend i { display: inline-block; width: 5px; height: 5px; border-radius: 50%; }
-.legend-player { background: #f4e7c3; box-shadow: 0 0 0 1px #68d8ff; }
-.legend-boss { background: var(--danger); }
+.minimap-legend .icon { width: 10px; height: 10px; }
 .level-banner { position: absolute; top: 28%; left: 50%; display: flex; flex-direction: column; align-items: center; gap: 7px; transform: translate(-50%, -10px); opacity: 0; color: var(--gold-light); text-align: center; text-shadow: 0 3px 15px #000; transition: opacity .35s, transform .35s; }
 .level-banner.show { opacity: 1; transform: translate(-50%, 0); }
 .level-banner .banner-kicker { color: var(--gold); font-size: 10px; letter-spacing: .25em; }
@@ -347,8 +345,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .recipe-note { margin-top: 16px; }
 .map-layout { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; }
 .world-map { position: relative; align-self: start; border: 1px solid rgba(216,181,106,.25); }
-.world-map svg { display: block; width: 100%; height: auto; }
-.map-zone:not(.discovered) { opacity: .35; }
+.world-map-canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; image-rendering: crisp-edges; }
 .map-compass { position: absolute; top: 13px; right: 13px; color: var(--gold); font: 11px/1.3 var(--font-display); text-align: center; }
 .zone-list { display: flex; flex-direction: column; gap: 8px; }
 .zone-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px; border: 1px solid rgba(170,190,165,.15); background: rgba(8,18,15,.25); }
@@ -443,6 +440,25 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .zone-card .button { width: 100%; }
 }
 
+/* ---------- Auto-battle and skill progression ---------- */
+.hud-button .icon { color: var(--class-color, var(--gold)); }
+.hud-button.auto-battle-button { min-width: 61px; padding-inline: 8px; font-size: 9px; }
+.hud-button.active { border-color: var(--teal); color: var(--teal); background: rgba(40, 93, 76, .72); box-shadow: inset 0 0 0 1px rgba(104,216,192,.12); }
+.hud-button.active .icon { color: var(--teal); }
+.skill-rank-badge { position: absolute; top: 4px; right: 5px; color: var(--gold-light); font-size: 7px; font-weight: 700; letter-spacing: .04em; }
+.skill-rank-label { margin-left: 5px; color: var(--class-color); font: 8px/1 var(--font-body); letter-spacing: .08em; white-space: nowrap; }
+.skill-upgrade-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(190,177,126,.14); }
+.skill-upgrade-row > span { color: var(--muted); font-size: 9px; line-height: 1.5; }
+.skill-upgrade-row .button { flex: 0 0 auto; white-space: nowrap; }
+.skills-class-banner > b { text-align: right; line-height: 1.5; }
+@media (max-width: 600px) {
+  .auto-battle-button { min-width: 30px; }
+  .auto-battle-button > span { display: none; }
+  .skill-card { flex-wrap: wrap; gap: 10px; }
+  .skill-card-main { min-width: calc(100% - 47px); }
+  .skill-upgrade-row { flex-wrap: wrap; }
+}
+
 /* ---------- Local CC0 pixel art ---------- */
 .pixel-icon { display: block; flex: 0 0 auto; object-fit: contain; image-rendering: pixelated; image-rendering: crisp-edges; }
 .class-portrait, .detail-portrait { display: grid; place-items: center; flex: 0 0 48px; width: 48px; height: 48px; border: 1px solid color-mix(in srgb, var(--class-color) 55%, transparent); background: rgba(8,18,15,.42); }
@@ -462,3 +478,61 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .skill-icon .pixel-icon { width: 27px; height: 27px; }
 .pill-slot .skill-icon .pixel-icon { width: 23px; height: 23px; }
 .skill-icon .dock-sprite { width: 25px; height: 25px; }
+
+/* ---------- Story, dialogue and codex ---------- */
+.quest-title-button { display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--gold); font: inherit; letter-spacing: inherit; pointer-events: auto; }
+.quest-title-button:hover { color: var(--gold-light); }
+.story-quest-item { margin: -2px 0 9px; padding: 7px 8px; border-left: 2px solid var(--gold); background: rgba(216,181,106,.06); }
+.story-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.story-current-panel { grid-column: 1 / -1; padding: 18px; border: 1px solid color-mix(in srgb, var(--story-color) 45%, transparent); background: linear-gradient(120deg, color-mix(in srgb, var(--story-color) 10%, transparent), rgba(8,18,15,.35)); }
+.story-current-panel h3 { margin: 7px 0; color: var(--story-color); font: 25px/1.1 var(--font-display); }
+.story-current-panel > p { color: var(--muted); font-size: 11px; line-height: 1.65; }
+.story-objective { display: flex; flex-direction: column; gap: 5px; margin-top: 14px; padding: 11px; border-left: 2px solid var(--story-color); background: rgba(8,18,15,.3); }
+.story-objective b { color: var(--gold); font-size: 9px; letter-spacing: .12em; }
+.story-objective span { color: #d8ddca; font-size: 12px; line-height: 1.5; }
+.story-progress { height: 4px; margin-top: 13px; overflow: hidden; background: rgba(255,255,255,.08); }
+.story-progress i { display: block; height: 100%; background: var(--story-color); transition: width .25s; }
+.story-chapter-list { display: flex; flex-direction: column; gap: 9px; }
+.story-chapter { padding: 12px; border: 1px solid rgba(170,190,165,.16); background: rgba(8,18,15,.25); }
+.story-chapter.current { border-color: color-mix(in srgb, var(--story-color) 65%, transparent); background: color-mix(in srgb, var(--story-color) 7%, rgba(8,18,15,.3)); }
+.story-chapter.completed { border-color: rgba(104,216,192,.3); }
+.story-chapter.locked { opacity: .55; }
+.story-chapter-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--story-color); font-size: 9px; letter-spacing: .1em; }
+.story-chapter-heading b { color: var(--muted); font-size: 8px; font-weight: 400; letter-spacing: 0; }
+.story-chapter h3 { margin: 7px 0 5px; color: #e5e1cc; font: 17px/1.1 var(--font-display); }
+.story-chapter p { margin: 0 0 7px; color: var(--muted); font-size: 10px; line-height: 1.55; }
+.story-chapter small { color: #b7c2ae; font-size: 10px; line-height: 1.45; }
+.story-outro { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.story-outro summary { color: var(--gold); cursor: pointer; font-size: 10px; }
+.story-outro p { margin: 8px 0 0; }
+.codex-panel { align-self: start; }
+.codex-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.codex-entry { min-height: 92px; padding: 10px; border: 1px solid rgba(170,190,165,.14); background: rgba(8,18,15,.22); }
+.codex-entry > div { display: flex; align-items: center; gap: 6px; color: var(--gold); }
+.codex-entry .icon { width: 13px; height: 13px; }
+.codex-entry b { font-size: 10px; font-weight: 500; }
+.codex-entry p { margin: 8px 0 0; color: var(--muted); font-size: 9px; line-height: 1.5; }
+.codex-entry.locked { opacity: .5; }
+.ending-card { margin-top: 13px; padding: 12px; border: 1px solid rgba(104,216,192,.4); background: rgba(104,216,192,.06); }
+.ending-card b { color: var(--teal); font-size: 10px; letter-spacing: .08em; }
+.ending-card p { margin: 7px 0 0; color: #d8ddca; font-size: 11px; line-height: 1.6; }
+.dialogue-scene { max-width: 760px; margin: 0 auto; }
+.dialogue-speaker { display: flex; align-items: center; gap: 15px; padding-bottom: 17px; border-bottom: 1px solid var(--line); }
+.dialogue-portrait { display: grid; place-items: center; flex: 0 0 72px; width: 72px; height: 72px; border: 1px solid var(--gold); background: radial-gradient(circle, rgba(216,181,106,.16), rgba(8,18,15,.4)); }
+.dialogue-sprite { width: 62px; height: 62px; }
+.dialogue-speaker h3 { margin: 5px 0; color: var(--gold-light); font: 24px/1 var(--font-display); }
+.dialogue-speaker p { margin: 0; color: var(--muted); font-size: 11px; }
+.dialogue-lines { padding: 20px 4px; }
+.dialogue-lines p { margin: 0 0 13px; color: #d9dfd0; font-size: 14px; line-height: 1.85; }
+.dialogue-lines p:last-child { margin-bottom: 0; }
+.dialogue-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 14px; }
+.dialogue-choice { display: flex; flex-direction: column; gap: 7px; padding: 14px; border: 1px solid rgba(216,181,106,.35); background: rgba(216,181,106,.05); text-align: left; }
+.dialogue-choice:hover { border-color: var(--gold-light); background: rgba(216,181,106,.12); }
+.dialogue-choice b { color: var(--gold-light); font: 17px/1.2 var(--font-display); }
+.dialogue-choice span { color: var(--muted); font-size: 10px; line-height: 1.5; }
+@media (max-width: 700px) {
+  .story-layout { grid-template-columns: 1fr; }
+  .story-current-panel { grid-column: auto; }
+  .codex-grid, .dialogue-choices { grid-template-columns: 1fr; }
+  .dialogue-speaker { align-items: flex-start; }
+}

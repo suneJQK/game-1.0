@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  CLASS_ART, ENEMY_ART, ENVIRONMENT_ART, itemArtUrl, pillArtUrl,
+  CLASS_ART, NPC_ART, TERRAIN_ART, ENEMY_ART, ENVIRONMENT_ART,
+  INGREDIENT_ART, UI_ART, UI_BAR_ART, EFFECT_ART, EFFECT_FRAMES, GROUND_DETAIL_ART,
+  classPortraitUrl, itemArtUrl, pillArtUrl, uiIconUrl, preloadAssets,
 } from "../src/assets.js";
 import { CLASS_SPRITE_METADATA } from "../src/spriteai.js";
 
@@ -61,8 +63,23 @@ function assertClipMatchesSource(clip, data, sheetSize, label) {
 
 test("all character, enemy and scenery sprite sheets are bundled locally", () => {
   for (const art of Object.values(CLASS_ART)) Object.values(art).forEach(assertLocalImage);
+  for (const art of Object.values(NPC_ART)) Object.values(art).forEach(assertLocalImage);
   for (const art of Object.values(ENEMY_ART)) assertLocalImage(art.url);
   for (const art of Object.values(ENVIRONMENT_ART)) assertLocalImage(art.url);
+  for (const art of Object.values(TERRAIN_ART)) assertLocalImage(art.url);
+});
+
+test("NPC portraits are single frames and all four biome atlases are bundled", () => {
+  for (const [id, art] of Object.entries(NPC_ART)) {
+    assert.deepEqual(pngSize(art.sheet), { width: 192, height: 576 }, `${id}: character sheet`);
+    assert.deepEqual(pngSize(art.portrait), { width: 70, height: 70 }, `${id}: portrait crop`);
+    assert.equal(classPortraitUrl(id), art.portrait, `${id}: dialogue portrait`);
+  }
+  assert.equal(classPortraitUrl("elder"), NPC_ART.elder.portrait);
+  assert.deepEqual(Object.keys(TERRAIN_ART), ["town", "valley", "swamp", "peak"]);
+  for (const [zone, art] of Object.entries(TERRAIN_ART)) {
+    assert.deepEqual(pngSize(art.url), { width: 256, height: 128 }, `${zone}: atlas dimensions`);
+  }
 });
 
 test("every equipment quality and pill has a pixel icon", () => {
@@ -94,6 +111,7 @@ test("SpriteAI animation and portrait crops match the source Aseprite metadata",
     assert.ok(pngSize(CLASS_ART[classId].portrait).width > 0);
 
     const metadata = CLASS_SPRITE_METADATA[classId];
+    assert.equal(metadata.drawScale, 0.5, `${classId}: player sprite should be drawn at 50%`);
     assert.equal(metadata.frameWidth, frames[0].frame.w);
     assert.equal(metadata.frameHeight, frames[0].frame.h);
     for (const frame of frames) {
@@ -118,4 +136,54 @@ test("SpriteAI animation and portrait crops match the source Aseprite metadata",
       `${classId}: portrait crop does not match its source frame`,
     );
   }
+});
+
+const effectSources = {
+  campfire: "campfire.png",
+  magicCircle: "magic-circle.png",
+  smoke: "smoke.png",
+};
+
+test("ingredients, UI icons, bars, effects and ground details are bundled PNGs", () => {
+  for (const [id, art] of Object.entries(INGREDIENT_ART)) {
+    assertLocalImage(art.active);
+    assertLocalImage(art.inactive);
+    assert.notEqual(art.active, art.inactive, `${id}: active/inactive art should differ`);
+    assert.ok(pngSize(art.active).width > 0);
+  }
+  for (const [name, art] of Object.entries(UI_ART)) {
+    assertLocalImage(art.url);
+    assert.equal(uiIconUrl(name), art.url, `${name}: icon URL should match`);
+    assert.ok(pngSize(art.url).width > 0);
+  }
+  for (const source of Object.values(UI_BAR_ART)) assertLocalImage(source);
+  for (const source of Object.values(EFFECT_ART)) assertLocalImage(source);
+  for (const source of Object.values(GROUND_DETAIL_ART)) assertLocalImage(source);
+});
+
+test("effect sprite sheets match their frame metadata", () => {
+  for (const [key, file] of Object.entries(effectSources)) {
+    const meta = EFFECT_FRAMES[key];
+    assert.ok(meta, `${key}: missing frame metadata`);
+    const size = pngSize(new URL(`../src/assets/effects/${file}`, import.meta.url).href);
+    assert.equal(size.width, meta.frame * meta.count, `${key}: sheet width`);
+    assert.equal(size.height, meta.frame, `${key}: sheet height`);
+    assert.ok(meta.fps > 0);
+  }
+});
+
+test("every environment prop and NPC sprite has a local PNG", () => {
+  for (const [key, art] of Object.entries(ENVIRONMENT_ART)) {
+    assertLocalImage(art.url);
+    assert.ok(pngSize(art.url).width > 0 && pngSize(art.url).height > 0, `${key}: empty prop`);
+  }
+  for (const [id, art] of Object.entries(NPC_ART)) {
+    assertLocalImage(art.sheet);
+    assertLocalImage(art.portrait);
+    assert.ok(pngSize(art.sheet).height === 576, `${id}: expected 6x18 character sheet`);
+  }
+});
+
+test("preloading is safe without a DOM", () => {
+  assert.doesNotThrow(() => preloadAssets());
 });

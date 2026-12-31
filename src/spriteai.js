@@ -9,7 +9,7 @@ const still = (tag, index, x, y, w, h, duration, flip = false) =>
 const mirror = (source) => ({ ...source, flip: !source.flip });
 const directions = (down, up, right, left) => ({ down, up, right, left });
 // Some kits only provide an east-facing combat clip. Reuse it vertically and
-// mirror it for west; the pixelfx combat effect still communicates the aim.
+// mirror it for west; the slash effect still communicates the aim.
 const eastWest = (source) => directions(source, source, source, mirror(source));
 
 const kestrelWalk = directions(
@@ -73,22 +73,22 @@ const poppyAttack = eastWest(
 
 export const CLASS_SPRITE_METADATA = {
   sword: {
-    frameWidth: 64, frameHeight: 64,
+    frameWidth: 64, frameHeight: 64, drawScale: 0.5,
     portrait: { tag: "idle_s", frame: 32, x: 0, y: 256, w: 64, h: 64 },
     animations: { idle: kestrelIdle, walk: kestrelWalk, attack: kestrelAttack },
   },
   shadow: {
-    frameWidth: 64, frameHeight: 64,
+    frameWidth: 64, frameHeight: 64, drawScale: 0.5,
     portrait: { tag: "idle_e", frame: 0, x: 0, y: 0, w: 64, h: 64 },
     animations: { idle: candyIdle, walk: candyWalk, attack: candyAttack },
   },
   body: {
-    frameWidth: 64, frameHeight: 64,
+    frameWidth: 64, frameHeight: 64, drawScale: 0.5,
     portrait: { tag: "walk_e", frame: 0, x: 0, y: 0, w: 64, h: 64 },
     animations: { idle: gingerbreadIdle, walk: gingerbreadWalk, attack: gingerbreadAttack },
   },
   alchemist: {
-    frameWidth: 96, frameHeight: 64,
+    frameWidth: 96, frameHeight: 64, drawScale: 0.5,
     portrait: { tag: "idle", frame: 32, x: 0, y: 256, w: 96, h: 64 },
     animations: { idle: poppyIdle, walk: poppyWalk, attack: poppyAttack },
   },

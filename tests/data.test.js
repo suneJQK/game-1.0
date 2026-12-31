@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   CLASSES, MAX_LEVEL, RECIPES, createPlayer, getStats, makeItem, xpForLevel,
+  getSkillRank, getSkillStats, skillUpgradeCost, SKILL_MAX_RANK,
 } from "../src/data.js";
 
 test("all four cultivation classes have three unlockable skills", () => {
@@ -34,4 +35,20 @@ test("XP curve is monotonic and player stats include equipment", () => {
 test("recipe book contains the requested alchemy loop", () => {
   assert.ok(RECIPES.length >= 5);
   assert.ok(RECIPES.every((recipe) => Object.keys(recipe.ingredients).length > 0));
+});
+
+test("skill ranks improve stats and remain capped at rank V", () => {
+  const player = createPlayer("sword");
+  const skill = CLASSES.sword.skills[0];
+  assert.equal(player.skillPoints, 1);
+  assert.equal(getSkillRank(player, skill), 1);
+  player.skillRanks[skill.id] = 3;
+  const ranked = getSkillStats(player, skill);
+  assert.ok(ranked.power > skill.power);
+  assert.ok(ranked.cooldown < skill.cooldown);
+  assert.ok(ranked.mp < skill.mp);
+  assert.equal(skillUpgradeCost(1), 1);
+  assert.equal(skillUpgradeCost(4), 4);
+  player.skillRanks[skill.id] = 99;
+  assert.equal(getSkillRank(player, skill), SKILL_MAX_RANK);
 });

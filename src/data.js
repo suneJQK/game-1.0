@@ -1,3 +1,5 @@
+import { createStoryState } from "./story.js";
+
 export const MAX_LEVEL = 200;
 export const WORLD = { width: 1680, height: 1000 };
 export const SAVE_KEY = "tu-tien-chan-kinh-200-v1";
@@ -157,6 +159,30 @@ export function xpForLevel(level) {
   return Math.floor(55 * Math.pow(Math.max(1, level), 1.35) + level * 25);
 }
 
+export const SKILL_MAX_RANK = 5;
+
+export function getSkillRank(player, skill) {
+  const rank = Math.floor(Number(player?.skillRanks?.[skill.id]) || 1);
+  return Math.max(1, Math.min(SKILL_MAX_RANK, rank));
+}
+
+/** Rank I–V improves power, cooldown and MP cost without changing skill identity. */
+export function getSkillStats(player, skill) {
+  const rank = getSkillRank(player, skill);
+  const step = rank - 1;
+  return {
+    ...skill,
+    rank,
+    power: Math.round(skill.power * (1 + step * 0.15) * 100) / 100,
+    cooldown: Math.max(1, Math.round(skill.cooldown * (1 - step * 0.05) * 10) / 10),
+    mp: Math.max(1, Math.round(skill.mp * (1 - step * 0.03))),
+  };
+}
+
+export function skillUpgradeCost(rank) {
+  return Math.max(1, Math.min(SKILL_MAX_RANK - 1, rank));
+}
+
 export function qualityById(id) {
   return QUALITIES.find((q) => q.id === id) ?? QUALITIES[0];
 }
@@ -213,6 +239,10 @@ export function createPlayer(classId = "sword") {
     name: "Đệ tử Thanh Vân",
     level: 1,
     xp: 0,
+    skillPoints: 1,
+    skillRanks: {},
+    story: createStoryState(),
+    codex: ["town"],
     gold: 120,
     spiritStones: 0,
     hp: 130,

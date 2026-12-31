@@ -1,4 +1,7 @@
 import { WORLD, ZONES, zoneAt } from "./data.js";
+import {
+  TERRAIN_ART, ENVIRONMENT_ART, GROUND_DETAIL_ART, getAssetImage, drawSprite, drawSpriteCentered,
+} from "./assets.js";
 
 export function mulberry32(seed) {
   return function random() {
@@ -63,19 +66,25 @@ export function generateWorld() {
   for (let i = 0; i < 42; i++) {
     const x = 515 + rng() * 530, y = 45 + rng() * 475;
     if (!canPlace(x, y, 22)) continue;
-    add({ kind: rng() > 0.22 ? "tree" : "rock", x, y, r: 9 + rng() * 7, color: rng() > 0.5 ? "#3e7255" : "#52715a", seed: rng() * 100 });
+    const roll = rng();
+    const kind = roll > 0.78 ? "treeBig" : roll > 0.22 ? "tree" : roll < 0.08 ? "mushroom" : "rock";
+    add({ kind, x, y, r: 9 + rng() * 7, color: rng() > 0.5 ? "#3e7255" : "#52715a", seed: rng() * 100 });
   }
   // U Minh Đầm: dead trees and dark stones around the pools.
   for (let i = 0; i < 30; i++) {
     const x = 515 + rng() * 530, y = 595 + rng() * 370;
     if (!canPlace(x, y, 22) || pools.some((p) => distance(x, y, p.x, p.y) < p.rx + 20)) continue;
-    add({ kind: rng() > 0.35 ? "deadTree" : "rock", x, y, r: 10 + rng() * 8, color: rng() > 0.5 ? "#51445f" : "#4b5260", seed: rng() * 100 });
+    const roll = rng();
+    const kind = roll > 0.65 ? "willow" : roll > 0.35 ? "deadTree" : "rock";
+    add({ kind, x, y, r: 10 + rng() * 8, color: rng() > 0.5 ? "#51445f" : "#4b5260", seed: rng() * 100 });
   }
   // Thiên Địa Phong: wind-bent pines and bright mineral crystals.
   for (let i = 0; i < 40; i++) {
     const x = 1120 + rng() * 515, y = 45 + rng() * 910;
     if (!canPlace(x, y, 24)) continue;
-    add({ kind: rng() > 0.28 ? "pine" : "crystal", x, y, r: 10 + rng() * 8, color: rng() > 0.5 ? "#4d6b70" : "#66829a", seed: rng() * 100 });
+    const roll = rng();
+    const kind = roll > 0.72 ? "snowPine" : roll > 0.28 ? "pine" : "crystal";
+    add({ kind, x, y, r: 10 + rng() * 8, color: rng() > 0.5 ? "#4d6b70" : "#66829a", seed: rng() * 100 });
   }
 
   const herb = (id, ingredient, x, y) => nodes.push({ id, ingredient, x, y, active: true, respawn: 0 });
@@ -99,7 +108,10 @@ export function generateWorld() {
     scenery, obstacles, nodes, pools,
     npcs: [
       { id: "furnace", type: "furnace", name: "Luyện Đan Lô", x: 250, y: 175 },
-      { id: "elder", type: "npc", name: "Thanh Vân Cổ", x: 325, y: 250 },
+      { id: "elder", type: "npc", name: "Thanh Vân Cổ", spriteClass: "elder", npcId: "elder", x: 325, y: 250 },
+      { id: "valley-guide", type: "npc", name: "Tiểu Đồng Linh Khí", spriteClass: "alchemist", npcId: "valley-guide", x: 560, y: 280 },
+      { id: "swamp-guide", type: "npc", name: "U Minh Thám Tử", spriteClass: "shadow", npcId: "swamp-guide", x: 850, y: 780 },
+      { id: "peak-guide", type: "npc", name: "Thiên Địa Sứ Giả", spriteClass: "body", npcId: "peak-guide", x: 1250, y: 500 },
     ],
   };
 }
@@ -110,10 +122,89 @@ function hash(x, y) {
   return n - Math.floor(n);
 }
 
-function path(ctx, points) {
+
+const GROUND_TILE = 32;
+
+
+const inEllipse = (x, y, cx, cy, rx, ry) =>
+  ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1;
+
+export function terrainZoneAt(x, y) {
+  // Tile centers on the last row/column can be exactly at or beyond WORLD's
+  // edge because 1680×1000 is not divisible by 32. Clamp only for art selection.
+  const px = Math.max(0, Math.min(WORLD.width - 1, x));
+  const py = Math.max(0, Math.min(WORLD.height - 1, y));
+  const zone = zoneAt(px, py);
+  // The town rectangle ends at y=400, while the world continues to y=1000.
+  // Extend the adjacent valley/swamp biome through that otherwise uncovered
+  // strip instead of letting zoneAt's gameplay fallback paint it as town.
+  if (zone.id === "town" && px < ZONES[0].x + ZONES[0].w && py >= ZONES[0].y + ZONES[0].h) {
+    return zoneAt(ZONES[0].x + ZONES[0].w, py);
+  }
+  return zone;
+}
+
+function isSecondaryGround(world, x, y) {
+  if (nearPath(x, y, 18)) return true;
+  if (inEllipse(x, y, 250, 245, 105, 66)) return true;
+  if (x >= 218 && x <= 282 && y >= 157 && y <= 193) return true;
+  return world.pools.some((p) => inEllipse(x, y, p.x, p.y, p.rx, p.ry));
+}
+
+/** Select a match-corners atlas tile without touching the canvas. */
+export function terrainTileFor(world, x, y) {
+  const corners = [
+    isSecondaryGround(world, x, y),
+    isSecondaryGround(world, x + GROUND_TILE, y),
+    isSecondaryGround(world, x, y + GROUND_TILE),
+    isSecondaryGround(world, x + GROUND_TILE, y + GROUND_TILE),
+  ];
+  const count = corners.filter(Boolean).length;
+  const variant = Math.floor(hash(x / GROUND_TILE, y / GROUND_TILE) * 4) % 4;
+  if (count === 0) {
+    const decorated = hash(y / GROUND_TILE, x / GROUND_TILE) > 0.85;
+    return { row: 0, column: (decorated ? 4 : 0) + variant };
+  }
+  if (count === 4) return { row: 3, column: variant };
+  const index = (Number(corners[0]) << 3) | (Number(corners[1]) << 2) |
+    (Number(corners[2]) << 1) | Number(corners[3]);
+  return { row: 1 + Math.floor(index / 8), column: index % 8 };
+}
+
+
+
+function drawWaterPool(ctx, image, pool) {
+  if (!image?.complete || !image.naturalWidth) return;
+  ctx.save();
+  // Clipping only preserves the gameplay pool shape; every visible pixel comes
+  // from the pack's existing water sprite sheet.
   ctx.beginPath();
-  ctx.moveTo(...points[0]);
-  for (let i = 1; i < points.length; i++) ctx.lineTo(...points[i]);
+  ctx.ellipse(pool.x, pool.y, pool.rx, pool.ry, 0, 0, Math.PI * 2);
+  ctx.clip();
+  for (let y = pool.y - pool.ry; y < pool.y + pool.ry; y += GROUND_TILE) {
+    for (let x = pool.x - pool.rx; x < pool.x + pool.rx; x += GROUND_TILE) {
+      ctx.drawImage(image, 0, 0, GROUND_TILE, GROUND_TILE, x, y, GROUND_TILE, GROUND_TILE);
+    }
+  }
+  ctx.restore();
+}
+
+function drawGroundDetails(ctx, world) {
+  const water = getAssetImage(GROUND_DETAIL_ART.swampWater);
+  for (const pool of world.pools) drawWaterPool(ctx, water, pool);
+
+  // Existing pillar sprites replace the hand-drawn region markers.
+  for (const [x, y] of [[480, 80], [480, 340], [1080, 100], [1080, 850], [480, 600], [1080, 600]]) {
+    drawSprite(ctx, ENVIRONMENT_ART.pillar.url, null, x, y, 16, 32);
+  }
+
+  // Existing crystal sprites mark the final arena instead of canvas strokes.
+  for (let i = 0; i < 12; i++) {
+    const angle = i / 12 * Math.PI * 2;
+    const x = 1380 + Math.cos(angle) * 113;
+    const y = 500 + Math.sin(angle) * 68;
+    drawSpriteCentered(ctx, ENVIRONMENT_ART.crystal.url, null, x, y, 12, 24, { alpha: 0.85 });
+  }
 }
 
 /** Pre-render the static ground once; the game only blits the visible camera slice. */
@@ -123,109 +214,42 @@ export function buildGroundCanvas(world) {
   canvas.height = WORLD.height;
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
-  const tile = 16;
-  for (let y = 0; y < WORLD.height; y += tile) {
-    for (let x = 0; x < WORLD.width; x += tile) {
-      const zone = zoneAt(x + tile / 2, y + tile / 2);
-      const n = hash(x / tile, y / tile);
-      const colors = {
-        town: ["#26382e", "#293c31", "#223329", "#2b3d32"],
-        valley: ["#29463a", "#2c4b3d", "#264134", "#315041"],
-        swamp: ["#2d2b3d", "#302d42", "#292839", "#353046"],
-        peak: ["#2d3b45", "#303f49", "#2a3741", "#354550"],
-      }[zone.id];
-      ctx.fillStyle = colors[Math.floor(n * colors.length)];
-      ctx.fillRect(x, y, tile, tile);
-      if (n > 0.72) {
-        ctx.fillStyle = zone.id === "swamp" ? "#454052" : zone.id === "peak" ? "#49606a" : "#3c5b45";
-        ctx.fillRect(x + Math.floor(n * 11), y + Math.floor(hash(y, x) * 12), 2, 1);
-      }
-      if (n < 0.08) {
-        ctx.fillStyle = "#172820";
-        ctx.fillRect(x + 3, y + 11, 5, 2);
+  const atlasImages = Object.fromEntries(
+    Object.entries(TERRAIN_ART).map(([zoneId, art]) => [zoneId, getAssetImage(art.url)]),
+  );
+  const detailImages = [
+    getAssetImage(GROUND_DETAIL_ART.swampWater),
+    getAssetImage(ENVIRONMENT_ART.pillar.url),
+    getAssetImage(ENVIRONMENT_ART.crystal.url),
+  ];
+
+  const paint = () => {
+    canvas._paintVersion = (canvas._paintVersion ?? 0) + 1;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+    for (let y = 0; y < WORLD.height; y += GROUND_TILE) {
+      for (let x = 0; x < WORLD.width; x += GROUND_TILE) {
+        const zone = terrainZoneAt(x + GROUND_TILE / 2, y + GROUND_TILE / 2);
+        const selection = terrainTileFor(world, x, y);
+        const image = atlasImages[zone.id];
+        if (image?.complete && image.naturalWidth) {
+          ctx.drawImage(
+            image,
+            selection.column * GROUND_TILE, selection.row * GROUND_TILE, GROUND_TILE, GROUND_TILE,
+            x, y, GROUND_TILE, GROUND_TILE,
+          );
+        }
+        // Loading or a missing image leaves transparency. Never substitute
+        // procedurally drawn ground for a missing third-party asset.
       }
     }
-  }
+    drawGroundDetails(ctx, world);
+  };
 
-  // Worn stone paths make the open world legible and guide the player between regions.
-  for (const points of PATHS) {
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    path(ctx, points);
-    ctx.strokeStyle = "#172a25";
-    ctx.lineWidth = 38;
-    ctx.stroke();
-    path(ctx, points);
-    ctx.strokeStyle = "#4a5140";
-    ctx.lineWidth = 27;
-    ctx.stroke();
-    path(ctx, points);
-    ctx.strokeStyle = "#5c5d46";
-    ctx.lineWidth = 2;
-    ctx.setLineDash([5, 13]);
-    ctx.stroke();
-    ctx.setLineDash([]);
+  for (const image of [...Object.values(atlasImages), ...detailImages]) {
+    image?.addEventListener?.("load", paint, { once: true });
   }
-
-  // Town plaza and furnace dais.
-  ctx.fillStyle = "#3d493b";
-  ctx.beginPath();
-  ctx.ellipse(250, 245, 105, 66, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "#6b6b4e";
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  for (let i = 0; i < 18; i++) {
-    const a = i / 18 * Math.PI * 2;
-    ctx.fillStyle = i % 2 ? "#59604a" : "#4b5542";
-    ctx.fillRect(250 + Math.cos(a) * 78 - 5, 245 + Math.sin(a) * 43 - 2, 10, 4);
-  }
-  ctx.fillStyle = "#4a4b3e";
-  ctx.fillRect(218, 157, 64, 36);
-  ctx.fillStyle = "#747056";
-  ctx.fillRect(222, 157, 56, 4);
-
-  // Swamp water and luminous edges.
-  for (const p of world.pools) {
-    ctx.fillStyle = "#1c2530";
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#514b68";
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.strokeStyle = "#344d55";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.ellipse(p.x - 5, p.y - 3, p.rx * 0.65, p.ry * 0.55, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  // The final arena is a visible circle of runes, not an invisible wall.
-  ctx.strokeStyle = "#4f7a88";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.ellipse(1380, 500, 125, 76, 0, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeStyle = "#35515f";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.ellipse(1380, 500, 101, 59, 0, 0, Math.PI * 2);
-  ctx.stroke();
-  for (let i = 0; i < 12; i++) {
-    const a = i / 12 * Math.PI * 2;
-    const x = 1380 + Math.cos(a) * 113, y = 500 + Math.sin(a) * 68;
-    ctx.fillStyle = i % 2 ? "#6fa6ad" : "#4e7c88";
-    ctx.fillRect(x - 2, y - 5, 4, 10);
-    ctx.fillRect(x - 5, y - 2, 10, 4);
-  }
-
-  // Region boundary markers: quiet, broken stone rather than hard walls.
-  ctx.fillStyle = "#60705a";
-  for (const [x, y] of [[480, 80], [480, 340], [1080, 100], [1080, 850], [480, 600], [1080, 600]]) {
-    ctx.fillRect(x - 3, y - 13, 6, 26);
-    ctx.fillRect(x - 8, y - 15, 16, 4);
-  }
+  paint();
   return canvas;
 }
 
